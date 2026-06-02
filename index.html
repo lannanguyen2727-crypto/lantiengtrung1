@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>App Luyện Phát Âm Tiếng Trung</title>
+    <script src="https://unpkg.com/pinyin-pro"></script>
+    <style>
+        :root {
+            --primary: #3498db;
+            --success: #2ecc71;
+            --danger: #e74c3c;
+            --dark: #2c3e50;
+            --gray: #f8f9fa;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #eef2f3;
+            color: var(--dark);
+            display: flex;
+            justify-content: center;
+            padding: 40px 20px;
+            margin: 0;
+        }
+
+        .app-card {
+            background: white;
+            padding: 30px;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 600px;
+        }
+
+        h2 {
+            text-align: center;
+            margin-top: 0;
+            color: var(--primary);
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+        }
+
+        input[type="text"] {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 8px;
+            font-size: 16px;
+            box-sizing: border-box;
+            outline: none;
+            transition: 0.3s;
+        }
+
+        input[type="text"]:focus {
+            border-color: var(--primary);
+        }
+
+        /* Khu vực hiển thị chữ và Pinyin xếp hàng thẳng cột */
+        .preview-box {
+            background: var(--gray);
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 20px;
+            min-height: 80px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px 12px;
+            margin-bottom: 20px;
+        }
+
+        .word-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: flex-end;
+        }
+
+        .pinyin {
+            font-size: 14px;
+            color: #7f8c8d;
+            height: 20px;
+        }
+
+        .character {
+            font-size: 28px;
+            font-weight: 500;
+            border-bottom: 3px solid transparent;
+        }
+
+        /* Màu sắc đánh giá lỗi sai */
+        .char-correct { color: var(--success); border-bottom-color: var(--success); }
+        .char-incorrect { color: var(--danger); border-bottom-color: var(--danger); }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 25px;
+        }
+
+        button {
+            flex: 1;
+            padding: 14px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .btn-audio { background: #9b59b6; color: white; }
+        .btn-mic { background: var(--primary); color: white; }
+        .btn-mic.recording { background: var(--danger); animation: blink 1.2s infinite; }
+
+        @keyframes blink {
+            50% { opacity: 0.6; }
+        }
+
+        .result-panel {
+            border-top: 2px dashed #ddd;
+            padding-top: 20px;
+            display: none;
+        }
+
+        .score {
+            font-size: 40px;
+            font-weight: 800;
+            text-align: center;
+            margin-bottom: 5px;
+        }
+
+        .comment {
+            text-align: center;
+            font-style: italic;
+            color: #7f8c8d;
+            margin-bottom: 15px;
+        }
+
+        .transcript-box {
+            background: #edf2f7;
+            padding: 12px;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-card">
+    <h2>Luyện Phát Âm Tiếng Trung</h2>
+
+    <div class="form-group">
+        <label>Nhập câu tiếng Trung cần luyện:</label>
+        <input type="text" id="input-text" value="Khởi đầu bằng một câu đơn giản: 你好吗？">
+    </div>
+
+    <label>Mẫu phát âm và Pinyin:</label>
+    <div class="preview-box" id="preview-box"></div>
+
+    <div class="controls">
+        <button class="btn-audio" id="btn-play">🔊 Nghe Mẫu</button>
+        <button class="btn-mic" id="btn-record">🎙️ Bấm để nói</button>
+    </div>
+
+    <div class="result-panel" id="result-panel">
+        <div class="score" id="score-text">0%</div>
+        <div class="comment" id="comment-text">Hãy thử lại nhé!</div>
+        <div class="transcript-box">
+            <strong>Máy nghe được bạn nói:</strong> <span id="user-voice-text">...</span>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Kiểm tra tính năng nhận diện giọng nói của trình duyệt
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let isRecording = false;
+
+    if (SpeechRecognition) {
+        recognition = new SpeechRecognition();
+        recognition.lang = 'zh-CN'; // Set nhận diện ngôn ngữ: Tiếng Trung
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+    } else {
+        alert("Trình duyệt của bạn chưa hỗ trợ Nhận diện giọng nói. Hãy mở bằng Google Chrome!");
+    }
+
+    const inputText = document.getElementById('input-text');
+    const previewBox = document.getElementById('preview-box');
+    const btnPlay = document.getElementById('btn-play');
+    const btnRecord = document.getElementById('btn-record');
+    const resultPanel = document.getElementById('result-panel');
+    const scoreText = document.getElementById('score-text');
+    const commentText = document.getElementById('comment-text');
+    const userVoiceText = document.getElementById('user-voice-text');
+
+    // Hàm tự động render chữ Hán kèm Pinyin tương ứng lên màn hình
+    function renderPinyinText() {
+        const text = inputText.value.trim();
+        previewBox.innerHTML = '';
+
+        for (let char of text) {
+            const group = document.createElement('div');
+            group.className = 'word-group';
+
+            // Check xem ký tự có phải chữ Hán không để lấy Pinyin
+            if (/[\u4e00-\u9fa5]/.test(char)) {
+                const py = pinyinPro.pinyin(char, { toneType: 'symbol' });
+                group.innerHTML = `<div class="pinyin">${py}</div><div class="character" data-char="${char}">${char}</div>`;
+            } else if (char.trim() !== '') {
+                // Giữ nguyên dấu câu hoặc ký tự Latinh nếu người dùng nhập vào
+                group.innerHTML = `<div class="pinyin">&nbsp;</div><div class="character" data-char="${char}">${char}</div>`;
+            } else {
+                continue;
+            }
+            previewBox.appendChild(group);
+        }
+    }
+
+    // Lắng nghe thay đổi khi người dùng đổi câu nói
+    inputText.addEventListener('input', renderPinyinText);
+    window.addEventListener('DOMContentLoaded', renderPinyinText);
+
+    // CHỨC NĂNG 1: Nghe phát âm mẫu (Text to Speech)
+    btnPlay.addEventListener('click', () => {
+        const text = inputText.value.trim();
+        if (!text) return;
+        const speech = new SpeechSynthesisUtterance(text);
+        speech.lang = 'zh-CN';
+        window.speechSynthesis.speak(speech);
+    });
+
+    // CHỨC NĂNG 2: Bấm để ghi âm (Speech to Text)
+    btnRecord.addEventListener('click', () => {
+        if (!recognition) return;
+        if (!isRecording) {
+            recognition.start();
+        } else {
+            recognition.stop();
+        }
+    });
+
+    if (recognition) {
+        recognition.onstart = () => {
+            isRecording = true;
+            btnRecord.classList.add('recording');
+            btnRecord.innerText = "🛑 Đang nghe... Hãy nói đi";
+        };
+
+        recognition.onend = () => {
+            isRecording = false;
+            btnRecord.classList.remove('recording');
+            btnRecord.innerText = "🎙️ Bấm để nói";
+        };
+
+        recognition.onresult = (event) => {
+            const resultText = event.results[0][0].transcript;
+            analyzePronunciation(resultText);
+        };
+    }
+
+    // CHỨC NĂNG 3: Chấm điểm và sửa lỗi chi tiết từng từ
+    function analyzePronunciation(userSpeech) {
+        resultPanel.style.display = 'block';
+        userVoiceText.innerText = userSpeech;
+
+        const originalText = inputText.value.trim();
+        
+        // Lọc mảng chỉ giữ lại chữ Hán để so sánh chính xác phần phát âm
+        const originalChars = [...originalText].filter(c => /[\u4e00-\u9fa5]/.test(c));
+        const userChars = [...userSpeech].filter(c => /[\u4e00-\u9fa5]/.test(c));
+
+        let correctMatchCount = 0;
+        const charElements = previewBox.querySelectorAll('.character');
+
+        let userPointer = 0;
+        charElements.forEach((el) => {
+            const hanz = el.getAttribute('data-char');
+            if (!/[\u4e00-\u9fa5]/.test(hanz)) return; // Bỏ qua dấu câu
+
+            // Thuật toán kiểm tra thứ tự từ phát âm
+            if (userPointer < userChars.length && userChars.includes(hanz, userPointer)) {
+                el.className = 'character char-correct'; // Đúng -> Hiện màu xanh
+                userPointer = userChars.indexOf(hanz, userPointer) + 1;
+                correctMatchCount++;
+            } else {
+                el.className = 'character char-incorrect'; // Sai/Sót -> Hiện màu đỏ gạch chân
+            }
+        });
+
+        // Tính toán số điểm %
+        const score = originalChars.length > 0 ? Math.round((correctMatchCount / originalChars.length) * 100) : 0;
+        scoreText.innerText = `${score}%`;
+
+        // Đưa ra nhận xét cụ thể
+        if (score === 100) {
+            scoreText.style.color = 'var(--success)';
+            commentText.innerText = "Quá đỉnh! Bạn phát âm chuẩn xác 100%.";
+        } else if (score >= 70) {
+            scoreText.style.color = '#f39c12';
+            commentText.innerText = "Khá tốt! Hãy chú ý sửa lại những chữ bị gạch đỏ nhé.";
+        } else {
+            scoreText.style.color = 'var(--danger)';
+            commentText.innerText = "Phát âm chưa chuẩn rồi. Hãy bấm 'Nghe mẫu' và thử lại từ bị đỏ.";
+        }
+    }
+</script>
+
+</body>
+</html>
